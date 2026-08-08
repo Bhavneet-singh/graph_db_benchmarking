@@ -62,7 +62,7 @@ flowchart TD
     concurrent --> csv
     classDef docker fill:#f9f,stroke:#333,stroke-width:2px;
     class Docker docker;
-```
+```\n\n![Architecture Diagram](file:///C:/Users/Admin/.gemini/antigravity/brain/afbebbf5-8d5c-4f0e-8c9a-caeb59696718/benchmark_architecture_diagram_1786163872465.jpg)
 
 - **Docker Compose** spins up the Memgraph container and ensures it is reachable via Bolt protocol.
 - **Bun runtime (`start.ts`)** acts as the entry point, initializing Docker, resetting result CSVs, and sequentially invoking the loader, benchmark, and concurrent workloads for each target DB.
