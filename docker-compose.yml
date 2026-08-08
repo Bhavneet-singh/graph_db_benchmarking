@@ -1,0 +1,25 @@
+version: '3.9'
+
+services:
+  memgraph:
+    image: memgraph/memgraph:latest
+    container_name: memgraph
+    ports:
+      - "7687:7687"
+    restart: unless-stopped
+    environment:
+      - MEMGRAPH_URI=bolt://localhost:7687
+      - MEMGRAPH_USERNAME=
+      - MEMGRAPH_PASSWORD=
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512m
+    volumes:
+      - memgraph-data:/var/lib/memgraph
+
+volumes:
+  memgraph-data:
+    name: memgraph-data
+
