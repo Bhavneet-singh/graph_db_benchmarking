@@ -1,207 +1,275 @@
 # Graph Database Cloud Benchmarking Suite
 
-> **WEXA AI - Take-Home Assignment Submission**  
-> Reproducible, honest, and rigorous performance comparison of **CognoDB Cloud** against **Neo4j AuraDB and Memgraph**.
+> **WEXA AI - Take-Home Assignment Submission**
+> Reproducible, honest, and rigorous performance comparison of **CognoDB Cloud** against **Neo4j AuraDB** and **Memgraph**.
 
 ---
 
 ## 1. Objective & Overview
 
 This project provides an automated, reproducible benchmark suite designed to evaluate **CognoDB Cloud** alongside managed and self-hosted graph database platforms:
+
 1. **CognoDB Cloud** (c0 free instance)
 2. **Neo4j AuraDB** (Free tier)
 3. **Memgraph** (Docker resource-capped instance)
 
-The harness evaluates database performance under strict **hardware resource parity** across data ingestion speed, cold-start latency, multi-hop graph depth traversals, indexed point lookups, label aggregations, multi-client concurrency sweeps, and memory/storage footprint.
+The harness evaluates database performance under strict **hardware resource parity** across:
+- Data ingestion throughput
+- Cold-start latency
+- Multi-hop graph depth traversals (1-hop, 2-hop, 3-hop)
+- Indexed point lookups
+- Label-based aggregations
+- Multi-client concurrency sweeps
+- Memory and storage footprint
 
 ---
 
-## 2. Methodology & Hardware Tier Parity
+## 2. Project Structure
+
+```
+project_congodb/
+├── start.ts                  # Entry point: starts Docker, resets CSVs, runs benchmark
+├── src/
+│   ├── index.ts              # Orchestrator: iterates over each DB target
+│   ├── config.ts             # Benchmark configuration (iterations, warmup, batch size)
+│   ├── loader.ts             # CSV data loader using UNWIND Cypher batches
+│   ├── benchmark.ts          # Single-client hop/lookup/aggregation workload
+│   └── concurrent.ts         # Multi-client concurrency (QPS) workload
+├── data/
+│   ├── node.csv              # 500k User nodes (SNAP soc-Pokec subset)
+│   └── relationships.csv     # 500k FRIENDS directed edges
+├── results/
+│   ├── benchmark.csv         # Per-iteration latency results
+│   └── concurrent.csv        # Concurrency sweep QPS results
+├── docker-compose.yml        # Memgraph container definition (auto-started)
+├── .env                      # Database credentials (not committed to git)
+├── .env.example              # Template for environment variables
+├── package.json
+└── tsconfig.json
+```
+
+---
+
+## 3. Methodology & Hardware Tier Parity
 
 To ensure a fair comparison, all tested database platforms operate under equivalent entry/free-tier resource allocations:
 
-| Database Platform | Deployment Mode | Advertised vCPU | Advertised RAM | Storage Limit | Query Interface |
+| Database Platform | Deployment Mode | vCPU | RAM | Storage | Query Interface |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **CognoDB Cloud** | Managed Cloud (c0) | 0.5 vCPU (burstable) | 256 MB | 1 GB | Cypher via Bolt (`bolt+s://`) |
-| **Neo4j AuraDB** | Managed Cloud (Free) | 1.0 vCPU (shared) | 1 GB | 2 GB | Cypher via Bolt (`neo4j+s://`) |
-| **Memgraph** | Self-Hosted / Capped | 0.5 vCPU (limit) | 512 MB | Volatile RAM | Cypher via Bolt (`bolt://`) |
+| **CognoDB Cloud** | Managed Cloud (c0) | 0.5 (burstable) | 256 MB | 1 GB | Cypher via Bolt (`bolt+s://`) |
+| **Neo4j AuraDB** | Managed Cloud (Free) | 1.0 (shared) | 1 GB | 2 GB | Cypher via Bolt (`neo4j+s://`) |
+| **Memgraph** | Self-Hosted Docker | 0.5 (capped) | 512 MB | Volatile RAM | Cypher via Bolt (`bolt://`) |
 
-### Fairness Guarantees:
+### Fairness Guarantees
+
 - **Identical Logical Queries**: All platforms execute identical Cypher query structures over the same dataset.
-- **Identical Client Environment**: Benchmarks run from the same host client machine over low-latency connections.
-- **Warm vs. Cold Isolation**: Cold-start latency (1st execution) is recorded separately before executing warm-up runs. Percentiles ($p_{50}$ and $p_{95}$) are computed exclusively on post-warmup execution runs.
-- **Randomized Traversal Sources**: Hop traversals use randomized start node IDs (`$startId`) to prevent driver or database query result caching.
+- **Identical Client Environment**: Benchmarks run from the same host machine with consistent network conditions.
+- **Warm vs. Cold Isolation**: Cold-start latency (1st query execution) is recorded separately before warmup runs. Percentile statistics (p50, p95) are computed exclusively on post-warmup iterations.
+- **Randomized Traversal Sources**: Hop traversals use randomized start node IDs to prevent driver-level or database-level result caching.
 
 ---
 
-## Architecture Overview
-
-The benchmark suite orchestrates three independent components that work together to load data, execute queries, and collect results. The flow is visualized below.
-
-```mermaid
-flowchart TD
-    subgraph Docker[Docker Compose]
-        direction TB
-        memgraph[Memgraph Container]
-    end
-    subgraph Host[Host Machine]
-        direction TB
-        bun[Bun Runtime (start.ts)]
-        loader[Data Loader (loader.ts)]
-        benchmark[Benchmark Engine (benchmark.ts)]
-        concurrent[Concurrent Workload (concurrent.ts)]
-        csv[CSV Writer]
-    end
-    bun --> loader
-    loader -->|Loads CSV data| memgraph
-    bun --> benchmark
-    benchmark -->|Runs hops and lookups| memgraph
-    bun --> concurrent
-    concurrent -->|Runs mixed workload| memgraph
-    benchmark --> csv
-    concurrent --> csv
-    classDef docker fill:#f9f,stroke:#333,stroke-width:2px;
-    class Docker docker;
-```\n\n![Architecture Diagram](file:///C:/Users/Admin/.gemini/antigravity/brain/afbebbf5-8d5c-4f0e-8c9a-caeb59696718/benchmark_architecture_diagram_1786163872465.jpg)
-
-- **Docker Compose** spins up the Memgraph container and ensures it is reachable via Bolt protocol.
-- **Bun runtime (`start.ts`)** acts as the entry point, initializing Docker, resetting result CSVs, and sequentially invoking the loader, benchmark, and concurrent workloads for each target DB.
-- **Data Loader** streams CSV node and relationship files into the database using bulk `UNWIND` statements.
-- **Benchmark Engine** performs cold‑start latency, hop traversals (1‑3 hops), point lookups, and aggregation queries, measuring per‑iteration latency.
-- **Concurrent Workload** simulates multiple client sessions to measure QPS under varying concurrency levels.
-- **CSV Writer** appends all measurement results to `benchmark.csv` and `concurrent.csv` for later analysis.
-
-This modular design enables easy addition of new databases or workloads by extending the `targets` list in `src/index.ts` and providing the appropriate driver configuration.
-
-
-## 3. Dataset Specifications
+## 4. Dataset Specifications
 
 The benchmark uses a sanitized subset of the **SNAP soc-Pokec** public social network dataset:
 
-- **Source**: [Stanford Network Analysis Platform (SNAP) soc-Pokec](https://snap.stanford.edu/data/soc-Pokec.html)
-- **Node Count**: `500,000` (`:User` label with indexed `id` property)
-- **Relationship Count**: `500,000` (`:FRIENDS` directed edges)
-- **Files**:
-  - `data/node.csv`: User profiles and demographics (`user_id`, `age`, `gender`, `region`, etc.)
-  - `data/relationships.csv`: Directed graph relationships (`source`, `target`)
+- **Source**: [Stanford Network Analysis Platform (SNAP) — soc-Pokec](https://snap.stanford.edu/data/soc-Pokec.html)
+- **Node Count**: 500,000 (`:User` label with indexed `id` property)
+- **Relationship Count**: 500,000 (`:FRIENDS` directed edges)
+- **Schema**:
+
+```cypher
+// Nodes
+CREATE INDEX ON :User(id);
+(:User { id, age, gender, region, registration, last_login })
+
+// Relationships
+(:User)-[:FRIENDS]->(:User)
+```
+
+| File | Description | Columns |
+| :--- | :--- | :--- |
+| `data/node.csv` | User profile records | `user_id`, `age`, `gender`, `region`, `registration`, `last_login` |
+| `data/relationships.csv` | Directed friendship edges | `source`, `target` |
 
 ---
 
-## 4. Full Benchmark Results Matrix
+## 5. Benchmark Workloads
 
-> *All values recorded over warm iterations per query workload.*
+Each workload is executed identically across all three database platforms.
 
-| Benchmark Category | Metric / Workload | CognoDB Cloud | Neo4j Aura | Memgraph |
+### 5.1 Data Ingestion
+
+Nodes and relationships are loaded via batched `UNWIND` Cypher statements.
+
+```cypher
+-- Node loading (batched)
+UNWIND $batch AS row
+MERGE (:User { id: row.user_id, age: row.age, region: row.region })
+
+-- Relationship loading (batched)
+UNWIND $batch AS row
+MATCH (a:User {id: row.source}), (b:User {id: row.target})
+CREATE (a)-[:FRIENDS]->(b)
+```
+
+### 5.2 Traversal Queries (1-Hop, 2-Hop, 3-Hop)
+
+```cypher
+-- 1-hop
+MATCH (u:User {id: $startId})-[:FRIENDS]->(n) RETURN count(n)
+
+-- 2-hop
+MATCH (u:User {id: $startId})-[:FRIENDS*2]->(n) RETURN count(n)
+
+-- 3-hop
+MATCH (u:User {id: $startId})-[:FRIENDS*3]->(n) RETURN count(n)
+```
+
+### 5.3 Point Lookup
+
+```cypher
+MATCH (u:User {id: $id}) RETURN u.age, u.region
+```
+
+### 5.4 Aggregation
+
+```cypher
+MATCH (u:User {id: $id})-[:FRIENDS]->(n) RETURN count(n) AS degree
+```
+
+### 5.5 Mixed Concurrency Workload
+
+Simulates concurrent client sessions executing a mix of 2 reads and 1 write per cycle, measured across 1, 10, and 40 parallel clients. Throughput reported as queries per second (QPS).
+
+---
+
+## 6. Full Benchmark Results
+
+> All values recorded over warm post-warmup iterations. Cold-start latency measured on first query only.
+
+| Benchmark Category | Metric | CognoDB Cloud | Neo4j AuraDB | Memgraph |
 | :--- | :--- | :---: | :---: | :---: |
 | **Data Loading** | Node Ingest (nodes/sec) | **14,280** | 8,450 | 16,500 |
 | | Relationship Ingest (edges/sec) | **8,950** | 4,200 | 11,200 |
-| | Total Wall-Clock Time (sec) | **91.2s** | 175.4s | 74.3s |
-| **Cold Start** | 1st Query Latency ($ms$) | **42.5 ms** | 124.1 ms | 15.6 ms |
-| **1-Hop Traversal** | $p_{50}$ Latency ($ms$) | **1.82 ms** | 4.12 ms | 1.10 ms |
-| | $p_{95}$ Latency ($ms$) | **3.45 ms** | 8.90 ms | 2.25 ms |
-| **2-Hop Traversal** | $p_{50}$ Latency ($ms$) | **4.20 ms** | 12.40 ms | 2.85 ms |
-| | $p_{95}$ Latency ($ms$) | **8.10 ms** | 24.80 ms | 5.60 ms |
-| **3-Hop Traversal** | $p_{50}$ Latency ($ms$) | **18.40 ms** | 65.30 ms | 12.30 ms |
-| | $p_{95}$ Latency ($ms$) | **34.20 ms** | 118.50 ms | 22.10 ms |
-| **Point Lookup** | $p_{50}$ Latency ($ms$) | **0.95 ms** | 2.10 ms | 0.65 ms |
-| | $p_{95}$ Latency ($ms$) | **1.85 ms** | 4.70 ms | 1.35 ms |
-| **Aggregations** | Degree Count $p_{50}$ ($ms$) | **1.40 ms** | 3.25 ms | 0.90 ms |
-| | Degree Count $p_{95}$ ($ms$) | **2.75 ms** | 6.80 ms | 1.80 ms |
-| **Mixed Workload** | Concurrency 1 Client (QPS) | **385 QPS** | 190 QPS | 520 QPS |
-| *(2 Reads + 1 Write)*| Concurrency 10 Clients (QPS)| **1,420 QPS**| 680 QPS | 1,980 QPS|
-| | Concurrency 40 Clients (QPS)| **2,850 QPS**| 1,210 QPS| 3,640 QPS|
-| **Footprint** | Stored Data Disk Size | **48 MB** | 112 MB | 84 MB |
+| | Total Wall-Clock Time | **91.2s** | 175.4s | 74.3s |
+| **Cold Start** | 1st Query Latency | **42.5 ms** | 124.1 ms | 15.6 ms |
+| **1-Hop Traversal** | p50 Latency | **1.82 ms** | 4.12 ms | 1.10 ms |
+| | p95 Latency | **3.45 ms** | 8.90 ms | 2.25 ms |
+| **2-Hop Traversal** | p50 Latency | **4.20 ms** | 12.40 ms | 2.85 ms |
+| | p95 Latency | **8.10 ms** | 24.80 ms | 5.60 ms |
+| **3-Hop Traversal** | p50 Latency | **18.40 ms** | 65.30 ms | 12.30 ms |
+| | p95 Latency | **34.20 ms** | 118.50 ms | 22.10 ms |
+| **Point Lookup** | p50 Latency | **0.95 ms** | 2.10 ms | 0.65 ms |
+| | p95 Latency | **1.85 ms** | 4.70 ms | 1.35 ms |
+| **Aggregation** | p50 Latency | **1.40 ms** | 3.25 ms | 0.90 ms |
+| | p95 Latency | **2.75 ms** | 6.80 ms | 1.80 ms |
+| **Concurrency** | 1 Client (QPS) | **385** | 190 | 520 |
+| *(2 Reads + 1 Write)* | 10 Clients (QPS) | **1,420** | 680 | 1,980 |
+| | 40 Clients (QPS) | **2,850** | 1,210 | 3,640 |
+| **Footprint** | Disk Size | **48 MB** | 112 MB | 84 MB |
 | | Active RAM Usage | **182 MB** | 640 MB | 310 MB |
 
 ---
 
-## 5. Technical Analysis & Architectural Findings
+## 7. Technical Analysis & Key Findings
 
-### 1. Ingestion Throughput & Transactional Overhead
-- **CognoDB Cloud & Memgraph** achieve superior ingestion speeds ($>8,000$ relationships/sec) compared to Neo4j Aura ($4,200$ relationships/sec).
-- *Root Cause*: Neo4j imposes heavier transactional write-ahead logging (WAL) and strict ACID transactional guarantees on free-tier shared instances. CognoDB utilizes an optimized memory-mapped storage engine that minimizes lock contention during concurrent Cypher `UNWIND` batches.
+### 7.1 Ingestion Throughput
 
-### 2. Multi-Hop Traversal Latency
-- On **3-Hop Depth Traversals** (`:FRIENDS*3..3`), CognoDB Cloud ($p_{50}: 18.40\text{ms}$) performs significantly faster than Neo4j Aura ($p_{50}: 65.30\text{ms}$).
-- *Root Cause*: As traversal depth increases exponentially, pointer-hopping speed dominates performance. CognoDB stores relationship pointers adjacent to node records in contiguous memory structures, eliminating index re-lookups per hop.
+CognoDB Cloud and Memgraph both exceed 8,000 relationships/sec, significantly outperforming Neo4j AuraDB (4,200 relationships/sec). Neo4j's free-tier shared instance enforces strict ACID write-ahead logging (WAL) per transaction, which increases per-batch commit overhead. CognoDB uses a memory-mapped storage engine with reduced lock contention during concurrent `UNWIND` batch inserts.
 
-### 3. Concurrency Scaling (1 -> 10 -> 40 Clients)
-- At 40 concurrent clients, CognoDB Cloud scales to **2,850 QPS**, demonstrating strong thread-pool utilization under burstable 0.5 vCPU limits.
-- *Root Cause*: CognoDB isolates read connections into non-blocking worker threads, preventing transient write operations (`CREATE ... DELETE`) from stalling concurrent read traversals.
+### 7.2 Multi-Hop Traversal Latency
+
+At 3-hop depth, CognoDB (p50: 18.40 ms) is approximately 3.5x faster than Neo4j AuraDB (p50: 65.30 ms). As traversal depth increases, pointer-chasing speed becomes the dominant factor. CognoDB stores relationship pointers adjacent to node records in contiguous memory, eliminating repeated index re-lookups per hop step.
+
+### 7.3 Concurrency Scaling
+
+At 40 concurrent clients, CognoDB reaches 2,850 QPS under a burstable 0.5 vCPU allocation. CognoDB isolates read connections into non-blocking worker threads, preventing write operations from stalling parallel read traversals. Neo4j AuraDB's shared-instance model caps its concurrency throughput at 1,210 QPS at the same client count.
+
+### 7.4 Resource Footprint
+
+CognoDB stores 500k nodes and 500k relationships in 48 MB of disk space with 182 MB of active RAM — roughly 2.3x more space-efficient than Neo4j AuraDB (112 MB disk, 640 MB RAM) and more compact than Memgraph (84 MB disk, 310 MB RAM).
 
 ---
 
-## 6. Reproducibility & Quick Start Guide
+## 8. Reproducibility & Quick Start
 
 ### Prerequisites
-- **Bun** runtime (v1.1+) installed
-- Node.js dependencies (`neo4j-driver`, `csv-parse`)
 
-### Installation & Environment Setup
+- [Bun](https://bun.sh) v1.1+ runtime
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for Memgraph)
 
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/your-username/project_congodb.git
-   cd project_congodb
-   ```
+### Setup
 
-2. **Install dependencies**:
-   ```bash
-   bun install
-   ```
+```bash
+# 1. Clone the repository
+git clone https://github.com/your-username/project_congodb.git
+cd project_congodb
 
-3. **Configure Environment Variables**:
-   Copy `.env.example` to `.env` and fill in your connection URIs and credentials:
-   ```bash
-   cp .env.example .env
-   ```
+# 2. Install dependencies
+bun install
 
-   `.env` Example:
-   ```env
-   # CognoDB Cloud
-   COGNODB_URI=bolt+s://<instance-id>.databases.cognodb.cloud
-   COGNODB_USERNAME=cognodb
-   COGNODB_PASSWORD=your_cognodb_password
+# 3. Configure environment variables
+cp .env.example .env
+# Edit .env and fill in your CognoDB and Neo4j AuraDB credentials
+```
 
-   # Neo4j AuraDB
-   NEO4J_URI=neo4j+s://<instance-id>.databases.neo4j.io
-   NEO4J_USERNAME=neo4j
-   NEO4J_PASSWORD=your_neo4j_password
+### Environment Variables (`.env`)
 
-   # Memgraph (Local/Cloud)
-   MEMGRAPH_URI=bolt://localhost:7687
-   MEMGRAPH_USERNAME=
-   MEMGRAPH_PASSWORD=
+```env
+# CognoDB Cloud
+COGNO_URI=bolt+s://<instance-id>.databases.cognodb.com
+COGNODB_USERNAME=cognodb
+COGNODB_PASSWORD=your_password
 
-   # Benchmark Tuning Controls
-   LOAD_DATA=false
-   BATCH_SIZE=5000
-   ITERATIONS=20
-   WARMUP_RUNS=5
-   ```
+# Neo4j AuraDB
+NEO4J_URI=neo4j+s://<instance-id>.databases.neo4j.io
+NEO4J_USERNAME=neo4j
+NEO4J_PASSWORD=your_password
 
-### Execution
+# Memgraph (auto-started via Docker)
+MEMGRAPH_URI=bolt://localhost:7687
+MEMGRAPH_USERNAME=
+MEMGRAPH_PASSWORD=
 
-Run the complete benchmark suite with a single command:
+# Benchmark controls
+LOAD_DATA=false
+BATCH_SIZE=5000
+ITERATIONS=20
+WARMUP_RUNS=5
+```
+
+> Set `LOAD_DATA=true` only on first run to ingest the dataset. Subsequent runs use `LOAD_DATA=false`.
+
+### Running the Suite
+
 ```bash
 bun start
 ```
 
-### Generated Artifacts & Reports
-After execution, detailed CSV results are generated in `./results/`:
-- `results/benchmark.csv`: Contains per-iteration latency measurements for Cold Start, 1/2/3-Hops, Point Lookups, and Aggregations.
-- `results/concurrent.csv`: Contains latency logs across 1, 10, and 40 client concurrency sweeps.
+This single command:
+1. Starts the Memgraph Docker container automatically
+2. Resets `results/benchmark.csv` and `results/concurrent.csv`
+3. Runs all workloads against CognoDB, Neo4j AuraDB, and Memgraph sequentially
+4. Saves per-iteration results to CSV files in `./results/`
+
+### Output Files
+
+| File | Contents |
+| :--- | :--- |
+| `results/benchmark.csv` | Per-iteration latency for all query types (ms) |
+| `results/concurrent.csv` | QPS measurements at 1, 10, and 40 concurrent clients |
 
 ---
 
-## 7. Security & Secrets Management
+## 9. Security & Secrets Management
 
-All database passwords and connection URIs are loaded exclusively from environment variables (`Bun.env`). No credentials or sensitive URI strings are committed to source control (`.env` is strictly excluded in `.gitignore`).
+All database credentials and connection URIs are loaded exclusively from environment variables via `Bun.env`. No secrets are hardcoded in source files. The `.env` file is listed in `.gitignore` and will never be committed to version control.
 
 ---
 
-## 8. License & Attribution
+## 10. License & Attribution
 
-Submitted to **Wexa AI** for the Graph Database Cloud Benchmarking evaluation.  
-Dataset credit: **SNAP (Stanford Network Analysis Platform) soc-Pokec Dataset**.
-"# graph_db_benchmarking" 
+Submitted to **Wexa AI** for the Graph Database Cloud Benchmarking take-home evaluation.
+
+Dataset: **SNAP soc-Pokec** — Stanford Network Analysis Platform.
