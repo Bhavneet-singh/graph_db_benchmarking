@@ -15,23 +15,30 @@ async function insertBatches(
   filePath: string,
   query: string,
   mapRow: (row: Record<string, string>) => any,
-  batchSize: number
+  batchSize: number,
+  maxCount = Infinity
 ): Promise<number> {
   let inserted = 0;
   let batch: any[] = [];
   for await (const row of streamCsv(filePath)) {
+    if (inserted >= maxCount) break;
     const mapped = mapRow(row);
     if (mapped === undefined) continue;
     batch.push(mapped);
     if (batch.length >= batchSize) {
-      await session.run(query, { rows: batch });
-      inserted += batch.length;
+      const currentBatchSize = Math.min(batch.length, maxCount - inserted);
+      const toInsert = batch.slice(0, currentBatchSize);
+      await session.run(query, { rows: toInsert });
+      inserted += toInsert.length;
       batch = [];
+      if (inserted >= maxCount) break;
     }
   }
-  if (batch.length > 0) {
-    await session.run(query, { rows: batch });
-    inserted += batch.length;
+  if (batch.length > 0 && inserted < maxCount) {
+    const currentBatchSize = Math.min(batch.length, maxCount - inserted);
+    const toInsert = batch.slice(0, currentBatchSize);
+    await session.run(query, { rows: toInsert });
+    inserted += toInsert.length;
   }
   return inserted;
 }
@@ -65,8 +72,29 @@ export async function loadDataset(
   const session = driver.session();
 
   const startTime = performance.now();
+  const maxNodes = dbName.toLowerCase().includes('neo4j') ? 150000 : Infinity;
   try {
+    console.log(`[INFO] Clearing existing data in ${dbName}...`);
+    let deletedCount = 1;
+    while (deletedCount > 0) {
+      const res = await session.run('MATCH (n) WITH n LIMIT 10000 DETACH DELETE n RETURN count(n) AS c');
+      deletedCount = toCount(res.records[0].get('c'));
+    }
+    console.log(`[OK] ${dbName} cleared.`);
+
     let t = performance.now();
+    try {
+      if (dbName.toLowerCase().includes('memgraph')) {
+        await session.run('CREATE INDEX ON :User(id)');
+      } else {
+        await session.run('CREATE INDEX user_id IF NOT EXISTS FOR (n:User) ON (n.id)');
+      }
+      console.log(`Created index on :User(id) in ${((performance.now() - t) / 1000).toFixed(2)}s`);
+    } catch (e: any) {
+      console.log(`[INFO] Index creation skipped or failed (might already exist): ${e.message}`);
+    }
+
+    t = performance.now();
     const nodes = await insertBatches(
       session,
       nodesFilePath,
@@ -90,15 +118,12 @@ export async function loadDataset(
           last_login: nullableString(row.last_login),
         };
       },
-      batchSize
+      batchSize,
+      maxNodes
     );
     const nodeTimeSec = (performance.now() - t) / 1000;
     const nodeRate = Math.round(nodes / Math.max(nodeTimeSec, 0.001));
     console.log(`Loaded ${nodes.toLocaleString()} nodes in ${nodeTimeSec.toFixed(2)}s (${nodeRate.toLocaleString()} nodes/sec)`);
-
-    t = performance.now();
-    await session.run('CREATE INDEX user_id IF NOT EXISTS FOR (n:User) ON (n.id)');
-    console.log(`Created index on :User(id) in ${((performance.now() - t) / 1000).toFixed(2)}s`);
 
     t = performance.now();
     const edges = await insertBatches(
@@ -108,7 +133,15 @@ export async function loadDataset(
        MATCH (a:User {id: toInteger(row.source)})
        MATCH (b:User {id: toInteger(row.target)})
        CREATE (a)-[:FRIENDS]->(b)`,
-      (row) => ({ source: row.source, target: row.target }),
+      (row) => {
+        const source = nullableInt(row.source);
+        const target = nullableInt(row.target);
+        if (source === null || target === null) return undefined;
+        if (maxNodes !== Infinity && (source > maxNodes || target > maxNodes)) {
+          return undefined;
+        }
+        return { source: row.source, target: row.target };
+      },
       batchSize
     );
     const edgeTimeSec = (performance.now() - t) / 1000;
@@ -136,6 +169,23 @@ export async function loadDataset(
     return summary;
   } finally {
     await session.close();
+    await driver.close();
+  }
+}
+
+export async function hasBoltData(uri: string, user: string, pass: string): Promise<boolean> {
+  const driver = neo4j.driver(uri, neo4j.auth.basic(user, pass));
+  try {
+    const session = driver.session();
+    try {
+      const res = await session.run('MATCH (n:User) RETURN n LIMIT 1');
+      return res.records.length > 0;
+    } finally {
+      await session.close();
+    }
+  } catch {
+    return false;
+  } finally {
     await driver.close();
   }
 }

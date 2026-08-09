@@ -15,7 +15,6 @@ export interface BenchmarkTarget {
 function extraBoltTargets(): BenchmarkTarget[] {
   const raw = Bun.env.EXTRA_BOLT_TARGETS_JSON?.trim();
   if (!raw) return [];
-
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) {

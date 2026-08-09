@@ -1,10 +1,10 @@
 import { benchmarkConfig, configuredTargets } from './config';
-import { loadDataset } from './loader';
+import { loadDataset, hasBoltData } from './loader';
 import { runHopBenchmark } from './benchmark';
 import { runConcurrentWorkload } from './concurrent';
 import { appendCsvRows, resetCsv } from './csv';
-import { loadArangoDataset, runArangoBenchmark, runArangoConcurrent } from './arango';
-import { loadFalkorDataset, runFalkorBenchmark, runFalkorConcurrent } from './falkor';
+import { loadArangoDataset, runArangoBenchmark, runArangoConcurrent, hasArangoData } from './arango';
+import { loadFalkorDataset, runFalkorBenchmark, runFalkorConcurrent, hasFalkorData } from './falkor';
 
 function resetResultsCsv() {
   resetCsv('./results/benchmark.csv', 'database,benchmark,iteration,latency_ms');
@@ -40,20 +40,36 @@ export async function main() {
     console.log(`\n=== ${target.name} ===`);
     try {
       if (Bun.env.LOAD_DATA === 'true') {
-        if (target.kind === 'arango') {
-          await loadArangoDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
-        } else if (target.kind === 'falkor') {
-          await loadFalkorDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
+        let hasData = false;
+        if (Bun.env.FORCE_LOAD_DATA !== 'true') {
+          if (target.kind === 'arango') {
+            hasData = await hasArangoData(target);
+          } else if (target.kind === 'falkor') {
+            hasData = await hasFalkorData(target);
+          } else {
+            hasData = await hasBoltData(target.uri, target.user, target.pass);
+          }
+        }
+
+        if (hasData) {
+          console.log(`[INFO] ${target.name} already contains data. Skipping load step (use FORCE_LOAD_DATA=true to reload).`);
         } else {
-          await loadDataset(
-            target.uri,
-            target.user,
-            target.pass,
-            target.name,
-            './data/node.csv',
-            './data/relationships.csv',
-            benchmarkConfig.batchSize
-          );
+          console.log(`[INFO] Loading dataset for ${target.name}...`);
+          if (target.kind === 'arango') {
+            await loadArangoDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
+          } else if (target.kind === 'falkor') {
+            await loadFalkorDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
+          } else {
+            await loadDataset(
+              target.uri,
+              target.user,
+              target.pass,
+              target.name,
+              './data/node.csv',
+              './data/relationships.csv',
+              benchmarkConfig.batchSize
+            );
+          }
         }
       }
 

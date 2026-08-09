@@ -196,8 +196,17 @@ export async function runArangoBenchmark(target: BenchmarkTarget): Promise<void>
     await client.query('FOR u IN Users LIMIT 1 RETURN u');
   }
 
+  const userCountRows = await client.query<number>('FOR u IN Users COLLECT WITH COUNT INTO c RETURN c');
+  const userCount = userCountRows[0] ?? 0;
+  if (userCount === 0) {
+    throw new Error('No Users documents found - load data first (LOAD_DATA=true)');
+  }
+
   const maxRows = await client.query<number>('FOR u IN Users SORT u.id DESC LIMIT 1 RETURN u.id');
-  const maxId = maxRows[0] ?? 500000;
+  const maxId = maxRows[0];
+  if (!maxId) {
+    throw new Error('No numeric Users.id values found - reload dataset before benchmarking');
+  }
   for (const depth of workloadConfig.hopDepths) {
     const benchmark = `${depth}-hop`;
     const latencies = await measure(
@@ -264,4 +273,14 @@ export async function runArangoConcurrent(target: BenchmarkTarget, concurrencyLe
 
   appendCsvRows('./results/concurrent.csv', 'database,benchmark,iteration,latency_ms', rows);
   appendCsvRows('./results/concurrent_qps.csv', 'database,concurrency,qps,total_queries,elapsed_sec,duration_sec', qpsRows);
+}
+
+export async function hasArangoData(target: BenchmarkTarget): Promise<boolean> {
+  try {
+    const client = createClient(target);
+    const res = await client.query<number>('FOR u IN Users LIMIT 1 RETURN 1');
+    return res.length > 0;
+  } catch {
+    return false;
+  }
 }

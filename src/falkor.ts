@@ -93,6 +93,7 @@ async function createFalkorClient(target: BenchmarkTarget): Promise<RespClient> 
       await client.command('AUTH', target.pass);
     }
   }
+  await client.command('GRAPH.CONFIG', 'SET', 'MAX_QUEUED_QUERIES', '5000').catch(() => undefined);
   return client;
 }
 
@@ -127,6 +128,17 @@ function cypherMap(row: Record<string, number | string | null>): string {
 
 async function graphQuery(client: RespClient, target: BenchmarkTarget, query: string): Promise<unknown> {
   return client.command('GRAPH.QUERY', target.database ?? 'graph_benchmark', query, '--compact');
+}
+
+function firstNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = firstNumber(item);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
 }
 
 async function falkorInsertBatches(
@@ -252,12 +264,19 @@ export async function runFalkorBenchmark(target: BenchmarkTarget): Promise<void>
       await graphQuery(client, target, 'MATCH (n) RETURN n LIMIT 1');
     }
 
+    const userCount = firstNumber(await graphQuery(client, target, 'MATCH (n:User) RETURN count(n)')) ?? 0;
+    if (userCount === 0) {
+      throw new Error('No :User nodes found - load data first (LOAD_DATA=true)');
+    }
+
+    const maxId = firstNumber(await graphQuery(client, target, 'MATCH (n:User) RETURN max(n.id)')) ?? 500000;
+
     for (const depth of workloadConfig.hopDepths) {
       const benchmark = `${depth}-hop`;
       const latencies = await measure(
         client,
         target,
-        () => `MATCH (a:User {id: ${randomId()}})-[:FRIENDS*${depth}..${depth}]->(b:User) RETURN count(b)`,
+        () => `MATCH (a:User {id: ${randomId(maxId)}})-[:FRIENDS*${depth}..${depth}]->(b:User) RETURN count(b)`,
         benchmarkConfig.iterations
       );
       logStats(benchmark, latencies);
@@ -267,7 +286,7 @@ export async function runFalkorBenchmark(target: BenchmarkTarget): Promise<void>
     const lookups = await measure(
       client,
       target,
-      () => `MATCH (n:User {id: ${randomId()}}) RETURN n.age, n.region`,
+      () => `MATCH (n:User {id: ${randomId(maxId)}}) RETURN n.age, n.region`,
       benchmarkConfig.iterations
     );
     logStats('lookup', lookups);
@@ -276,7 +295,7 @@ export async function runFalkorBenchmark(target: BenchmarkTarget): Promise<void>
     const aggregations = await measure(
       client,
       target,
-      () => `MATCH (u:User {id: ${randomId()}})-[:FRIENDS]->(f) RETURN count(f)`,
+      () => `MATCH (u:User {id: ${randomId(maxId)}})-[:FRIENDS]->(f) RETURN count(f)`,
       benchmarkConfig.iterations
     );
     logStats('aggregation', aggregations);
@@ -292,6 +311,7 @@ export async function runFalkorConcurrent(target: BenchmarkTarget, concurrencyLe
   const rows: Array<Array<number | string>> = [];
   const qpsRows: Array<Array<number | string>> = [];
   const durationMs = benchmarkConfig.concurrencyDurationSec * 1000;
+  const failureRows: Array<Array<number | string>> = [];
 
   for (const concurrency of concurrencyLevels) {
     const levelStarted = performance.now();
@@ -316,13 +336,35 @@ export async function runFalkorConcurrent(target: BenchmarkTarget, concurrencyLe
     };
 
     const started = performance.now();
-    await Promise.all(Array.from({ length: concurrency }, () => runClient()));
-    const elapsedSec = (performance.now() - started) / 1000;
-    const qps = totalQueries / Math.max(elapsedSec, 0.001);
-    qpsRows.push([target.name, concurrency, qps.toFixed(2), totalQueries, elapsedSec.toFixed(3), benchmarkConfig.concurrencyDurationSec]);
-    console.log(`Mixed Workload (${concurrency} clients): ${qps.toFixed(2)} QPS`);
+    try {
+      await Promise.all(Array.from({ length: concurrency }, () => runClient()));
+      const elapsedSec = (performance.now() - started) / 1000;
+      const qps = totalQueries / Math.max(elapsedSec, 0.001);
+      qpsRows.push([target.name, concurrency, qps.toFixed(2), totalQueries, elapsedSec.toFixed(3), benchmarkConfig.concurrencyDurationSec]);
+      console.log(`Mixed Workload (${concurrency} clients): ${qps.toFixed(2)} QPS`);
+    } catch (err: any) {
+      const message = err?.message ?? String(err);
+      failureRows.push([target.name, `mixed_c${concurrency}`, message]);
+      console.log(`[WARN] Mixed Workload (${concurrency} clients) failed: ${message.slice(0, 120)}`);
+    }
   }
 
   appendCsvRows('./results/concurrent.csv', 'database,benchmark,iteration,latency_ms', rows);
   appendCsvRows('./results/concurrent_qps.csv', 'database,concurrency,qps,total_queries,elapsed_sec,duration_sec', qpsRows);
+  appendCsvRows('./results/failures.csv', 'database,stage,error', failureRows);
+}
+
+export async function hasFalkorData(target: BenchmarkTarget): Promise<boolean> {
+  try {
+    const client = await createFalkorClient(target);
+    try {
+      const countRes = await graphQuery(client, target, 'MATCH (n:User) RETURN count(n)');
+      const count = firstNumber(countRes) ?? 0;
+      return count > 0;
+    } finally {
+      client.close();
+    }
+  } catch {
+    return false;
+  }
 }
