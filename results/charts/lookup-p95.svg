@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="320" viewBox="0 0 920 320">
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="72" y="30" font-size="22" font-weight="700">Point lookup p95 latency</text>
+  <line x1="72" y1="248" x2="896" y2="248" stroke="#111827"/>
+  <line x1="72" y1="48" x2="72" y2="248" stroke="#111827"/>
+  
+      <rect x="124.2" y="243.5" width="170.3" height="4.5" fill="#2563eb"/>
+      <text x="209.3" y="235.5" text-anchor="middle" font-size="13">6.88 ms</text>
+      <text x="209.3" y="286" text-anchor="middle" font-size="13">ArangoDB</text>
+
+      <rect x="398.9" y="48.0" width="170.3" height="200.0" fill="#2563eb"/>
+      <text x="484.0" y="40.0" text-anchor="middle" font-size="13">302.44 ms</text>
+      <text x="484.0" y="286" text-anchor="middle" font-size="13">CognoDB</text>
+
+      <rect x="673.5" y="238.0" width="170.3" height="10.0" fill="#2563eb"/>
+      <text x="758.7" y="230.0" text-anchor="middle" font-size="13">15.10 ms</text>
+      <text x="758.7" y="286" text-anchor="middle" font-size="13">FalkorDB</text>
+</svg>

@@ -2,5 +2,10 @@ node_modules/
 .env
 data/*.csv
 dist/
-results/
+results/*
+!results/.gitkeep
+!results/*.csv
+!results/*.md
+!results/charts/
+!results/charts/*.svg
 *.log

@@ -1,0 +1,8 @@
+key,value
+started_at,2026-08-09T18:07:30.169Z
+load_data,false
+batch_size,5000
+iterations,1
+warmup_runs,0
+concurrency_duration_sec,1
+targets,CognoDB|Neo4j|Memgraph|ArangoDB|FalkorDB

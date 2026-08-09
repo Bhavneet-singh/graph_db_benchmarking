@@ -4,6 +4,9 @@
   "scripts": {
     "start": "bun run start.ts",
     "test:connections": "bun run test-connections.ts",
+    "summarize": "bun run summarize-results.ts",
+    "charts": "bun run generate-charts.ts",
+    "footprint": "bun run collect-footprint.ts",
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {

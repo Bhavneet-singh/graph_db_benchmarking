@@ -1,29 +1,32 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { config, benchmarkConfig } from './config';
+import { benchmarkConfig, configuredTargets } from './config';
 import { loadDataset } from './loader';
 import { runHopBenchmark } from './benchmark';
 import { runConcurrentWorkload } from './concurrent';
+import { appendCsvRows, resetCsv } from './csv';
+import { loadArangoDataset, runArangoBenchmark, runArangoConcurrent } from './arango';
+import { loadFalkorDataset, runFalkorBenchmark, runFalkorConcurrent } from './falkor';
 
 function resetResultsCsv() {
-  const header = 'database,benchmark,iteration,latency_ms\n';
-  const benchPath = './results/benchmark.csv';
-  const concPath = './results/concurrent.csv';
-
-  mkdirSync(dirname(benchPath), { recursive: true });
-  mkdirSync(dirname(concPath), { recursive: true });
-
-  writeFileSync(benchPath, header);
-  writeFileSync(concPath, header);
-  console.log('[INFO] Reset results directory (benchmark.csv, concurrent.csv).\n');
+  resetCsv('./results/benchmark.csv', 'database,benchmark,iteration,latency_ms');
+  resetCsv('./results/concurrent.csv', 'database,benchmark,iteration,latency_ms');
+  resetCsv('./results/concurrent_qps.csv', 'database,concurrency,qps,total_queries,elapsed_sec,duration_sec');
+  resetCsv('./results/load.csv', 'database,nodes_loaded,relationships_loaded,node_ingest_per_sec,relationship_ingest_per_sec,total_load_time_sec');
+  resetCsv('./results/failures.csv', 'database,stage,error');
+  resetCsv('./results/run_metadata.csv', 'key,value');
+  appendCsvRows('./results/run_metadata.csv', 'key,value', [
+    ['started_at', new Date().toISOString()],
+    ['load_data', Bun.env.LOAD_DATA ?? 'false'],
+    ['batch_size', benchmarkConfig.batchSize],
+    ['iterations', benchmarkConfig.iterations],
+    ['warmup_runs', benchmarkConfig.warmupRuns],
+    ['concurrency_duration_sec', benchmarkConfig.concurrencyDurationSec],
+    ['targets', configuredTargets.map((target) => target.name).join('|')],
+  ]);
+  console.log('[INFO] Reset results directory.\n');
 }
 
 export async function main() {
-  const targets = [
-    { name: 'CognoDB', uri: config.cognoDB, user: config.cognodbUsername, pass: config.cognodbPassword },
-    { name: 'Neo4j', uri: config.neo4j, user: config.neo4jUsername, pass: config.neo4jPassword },
-    { name: 'Memgraph', uri: config.Memgraph, user: config.memgraphUsername, pass: config.memgraphPassword },
-  ].filter((target) => target.uri.trim().length > 0);
+  const targets = configuredTargets;
 
   if (targets.length === 0) {
     console.log('No database URIs configured. Set one of: COGNO_URI, NEO4J_URI, MEMGRAPH_URI.');
@@ -37,19 +40,37 @@ export async function main() {
     console.log(`\n=== ${target.name} ===`);
     try {
       if (Bun.env.LOAD_DATA === 'true') {
-        await loadDataset(
-          target.uri,
-          target.user,
-          target.pass,
-          './data/node.csv',
-          './data/relationships.csv',
-          benchmarkConfig.batchSize
-        );
+        if (target.kind === 'arango') {
+          await loadArangoDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
+        } else if (target.kind === 'falkor') {
+          await loadFalkorDataset(target, './data/node.csv', './data/relationships.csv', benchmarkConfig.batchSize);
+        } else {
+          await loadDataset(
+            target.uri,
+            target.user,
+            target.pass,
+            target.name,
+            './data/node.csv',
+            './data/relationships.csv',
+            benchmarkConfig.batchSize
+          );
+        }
       }
-      await runHopBenchmark(target.uri, target.user, target.pass, target.name);
-      await runConcurrentWorkload(target.uri, target.user, target.pass, target.name);
+
+      if (target.kind === 'arango') {
+        await runArangoBenchmark(target);
+        await runArangoConcurrent(target);
+      } else if (target.kind === 'falkor') {
+        await runFalkorBenchmark(target);
+        await runFalkorConcurrent(target);
+      } else {
+        await runHopBenchmark(target.uri, target.user, target.pass, target.name);
+        await runConcurrentWorkload(target.uri, target.user, target.pass, target.name);
+      }
     } catch (err: any) {
-      console.log(`[SKIP] ${target.name} benchmark failed: ${err?.message?.slice(0, 120) ?? String(err)}`);
+      const message = err?.message ?? String(err);
+      appendCsvRows('./results/failures.csv', 'database,stage,error', [[target.name, 'benchmark', message]]);
+      console.log(`[SKIP] ${target.name} benchmark failed: ${message.slice(0, 120)}`);
     }
   }
 

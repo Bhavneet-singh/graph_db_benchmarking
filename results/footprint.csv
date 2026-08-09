@@ -1,0 +1,6 @@
+database,deployment,cpu_limit,memory_limit,storage_limit,observed_memory,observed_storage,notes
+CognoDB,managed cloud c0,0.5 burstable vCPU advertised,256 MB advertised,1 GB advertised,not observable,not observable,Managed free tier; use provider console if footprint is exposed.
+Neo4j,managed cloud free tier,provider free-tier value,provider free-tier value,provider free-tier value,not observable,not observable,Managed free tier; record advertised specs and console metrics manually.
+Memgraph,local Docker,0.5 CPU in docker-compose.yml,512 MB in docker-compose.yml,local Docker volume,not observable,not observable,"Local self-hosted comparison, resource capped by Docker Compose."
+ArangoDB,local Docker,0.5 CPU in docker-compose.yml,512 MB in docker-compose.yml,local Docker volume,not observable,not observable,"Local self-hosted comparison, resource capped by Docker Compose."
+FalkorDB,local Docker,0.5 CPU in docker-compose.yml,512 MB in docker-compose.yml,local Docker volume,not observable,not observable,"Local self-hosted comparison, resource capped by Docker Compose."

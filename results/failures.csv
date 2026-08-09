@@ -1,0 +1,3 @@
+database,stage,error
+Neo4j,benchmark,No :User nodes found — load data first (LOAD_DATA=true)
+Memgraph,benchmark,No :User nodes found — load data first (LOAD_DATA=true)

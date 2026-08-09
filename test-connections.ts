@@ -5,12 +5,21 @@
  */
 
 import neo4j from 'neo4j-driver';
-import { config } from './src/config';
+import { Socket } from 'node:net';
+import { configuredTargets, type BenchmarkTarget } from './src/config';
 
 function maskHost(host: string): string {
   const parts = host.split('.');
   if (parts.length < 2) return host;
   return parts[0].slice(0, 6) + '***.' + parts.slice(1).join('.');
+}
+
+function hostFromUri(uri: string): string {
+  try {
+    return new URL(uri).host;
+  } catch {
+    return uri;
+  }
 }
 
 async function testBoltConnection(
@@ -43,6 +52,41 @@ async function testBoltConnection(
     try { if (session) await session.close(); } catch {}
     try { if (driver) await driver.close(); } catch {}
   }
+}
+
+async function testArangoConnection(target: BenchmarkTarget, timeoutMs = 8000): Promise<void> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${target.uri.replace(/\/$/, '')}/_api/version`, {
+      signal: controller.signal,
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${target.user}:${target.pass}`).toString('base64')}`,
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function testFalkorConnection(target: BenchmarkTarget, timeoutMs = 8000): Promise<void> {
+  const parsed = new URL(target.uri);
+  const port = Number(parsed.port || 6379);
+  const host = parsed.hostname || 'localhost';
+  const socket = new Socket();
+
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs / 1000}s`)), timeoutMs);
+    socket.once('error', reject);
+    socket.connect(port, host, () => {
+      clearTimeout(timeout);
+      socket.off('error', reject);
+      resolve();
+    });
+  });
+
+  socket.destroy();
 }
 
 interface CheckResult {
@@ -95,17 +139,19 @@ async function main() {
 
   const results: CheckResult[] = [];
 
-  results.push(
-    await check('Neo4j AuraDB', 'Bolt', () =>
-      testBoltConnection('Neo4j AuraDB', config.neo4j, config.neo4jUsername, config.neo4jPassword)
-    )
-  );
-
-  results.push(
-    await check('Memgraph', 'Bolt', () =>
-      testBoltConnection('Memgraph', config.Memgraph, config.memgraphUsername, config.memgraphPassword)
-    )
-  );
+  for (const target of configuredTargets) {
+    const host = maskHost(hostFromUri(target.uri));
+    const protocol = target.kind === 'arango' ? 'HTTP' : target.kind === 'falkor' ? 'Redis' : 'Bolt';
+    results.push(
+      await check(`${target.name} (${host})`, protocol, () =>
+        target.kind === 'arango'
+          ? testArangoConnection(target)
+          : target.kind === 'falkor'
+            ? testFalkorConnection(target)
+            : testBoltConnection(target.name, target.uri, target.user, target.pass)
+      )
+    );
+  }
 
   console.log('\n====================================================');
   console.log('Results Summary\n');

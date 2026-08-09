@@ -1,0 +1,10 @@
+database,concurrency,qps,total_queries,elapsed_sec,duration_sec
+CognoDB,1,1.23,3,2.444,1
+CognoDB,10,3.78,30,7.939,1
+CognoDB,40,13.24,120,9.061,1
+ArangoDB,1,149.28,153,1.025,1
+ArangoDB,10,124.99,150,1.200,1
+ArangoDB,40,194.57,249,1.280,1
+FalkorDB,1,64.48,66,1.024,1
+FalkorDB,10,517.84,534,1.031,1
+FalkorDB,40,746.21,804,1.077,1

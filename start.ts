@@ -14,7 +14,9 @@ if (existsSync('./docker-compose.yml')) {
     }
     console.log('[OK] Docker containers ready.\n');
   } catch (err: any) {
-    console.log('[INFO] Docker Compose skipped or containers already running.\n');
+    const detail = err?.message ? ` ${err.message.slice(0, 160)}` : '';
+    console.log(`[WARN] Docker Compose did not complete.${detail}`);
+    console.log('[WARN] Local Docker targets may be skipped unless their containers are already running.\n');
   }
 }
 

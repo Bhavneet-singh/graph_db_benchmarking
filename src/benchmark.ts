@@ -1,16 +1,17 @@
 import neo4j from 'neo4j-driver';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
 import { benchmarkConfig, workloadConfig } from './config';
 import { calculateStats } from './stats';
-
-const toJsNumber = (value: any): number => (typeof value === 'number' ? value : value.toNumber());
+import { appendCsvRows } from './csv';
 
 function formatStats(label: string, s: any): string {
   return (
     `${label} | n: ${s.count} | mean: ${s.mean.toFixed(2)}ms | median: ${s.median.toFixed(2)}ms | ` +
     `min: ${s.min.toFixed(2)}ms | max: ${s.max.toFixed(2)}ms | p50: ${s.p50.toFixed(2)}ms | p95: ${s.p95.toFixed(2)}ms`
   );
+}
+
+function randomId(maxId: number): number {
+  return Math.floor(Math.random() * maxId) + 1;
 }
 
 async function measure(
@@ -26,17 +27,6 @@ async function measure(
     latencies.push(performance.now() - start);
   }
   return latencies;
-}
-
-function saveCsv(filePath: string, rows: { database: string; benchmark: string; iteration: number; latencyMs: number }[]): void {
-  if (rows.length === 0) return;
-  const absPath = resolve(filePath);
-  mkdirSync(dirname(absPath), { recursive: true });
-  if (!existsSync(absPath)) {
-    writeFileSync(absPath, 'database,benchmark,iteration,latency_ms\n');
-  }
-  const lines = rows.map((r) => [r.database, r.benchmark, r.iteration, r.latencyMs].join(','));
-  appendFileSync(absPath, lines.join('\n') + '\n');
 }
 
 export async function runHopBenchmark(uri: string, user: string, pass: string, dbName: string) {
@@ -87,15 +77,16 @@ export async function runHopBenchmark(uri: string, user: string, pass: string, d
 
     const rows: { database: string; benchmark: string; iteration: number; latencyMs: number }[] = [];
     const resultsSummary: Record<string, any> = { coldStartMs };
+    rows.push({ database: dbName, benchmark: 'cold_start', iteration: 0, latencyMs: coldStartMs });
 
     // --- HOPS (with Random Start Nodes) ---
     for (const depth of hopDepths) {
       const label = `${depth}-hop`;
       const latencies = await measure(
         session,
-        `MATCH (a:User {id: $startId})-[:FRIENDS*${depth}..${depth}]->(b:User) RETURN b LIMIT 10`,
+        `MATCH (a:User {id: $startId})-[:FRIENDS*${depth}..${depth}]->(b:User) RETURN count(b) AS count`,
         iterations,
-        () => ({ startId: Math.floor(Math.random() * maxId) + 1 })
+        () => ({ startId: randomId(maxId) })
       );
       const stats = calculateStats(latencies);
       console.log(formatStats(label.padEnd(11), stats));
@@ -106,9 +97,9 @@ export async function runHopBenchmark(uri: string, user: string, pass: string, d
     // --- POINT LOOKUP ---
     const lookups = await measure(
       session,
-      'MATCH (n:User {id: $id}) RETURN n',
+      'MATCH (n:User {id: $id}) RETURN n.age AS age, n.region AS region',
       iterations,
-      () => ({ id: Math.floor(Math.random() * maxId) + 1 })
+      () => ({ id: randomId(maxId) })
     );
     const lookupStats = calculateStats(lookups);
     console.log(formatStats('Lookup     ', lookupStats));
@@ -118,16 +109,20 @@ export async function runHopBenchmark(uri: string, user: string, pass: string, d
     // --- AGGREGATION BENCHMARK (Count / Group-by) ---
     const aggregations = await measure(
       session,
-      'MATCH (u:User {id: $startId})-[:FRIENDS]->(f) RETURN u.id AS user_id, COUNT(f) AS friend_count',
+      'MATCH (u:User {id: $startId})-[:FRIENDS]->(f) RETURN u.id AS user_id, count(f) AS friend_count',
       iterations,
-      () => ({ startId: Math.floor(Math.random() * maxId) + 1 })
+      () => ({ startId: randomId(maxId) })
     );
     const aggStats = calculateStats(aggregations);
     console.log(formatStats('Aggregation', aggStats));
     aggregations.forEach((latencyMs: number, i: number) => rows.push({ database: dbName, benchmark: 'aggregation', iteration: i, latencyMs }));
     resultsSummary['aggregation'] = aggStats;
 
-    saveCsv('./results/benchmark.csv', rows);
+    appendCsvRows(
+      './results/benchmark.csv',
+      'database,benchmark,iteration,latency_ms',
+      rows.map((r) => [r.database, r.benchmark, r.iteration, r.latencyMs])
+    );
     console.log(`Saved ./results/benchmark.csv (${rows.length} rows)`);
 
     return resultsSummary;
