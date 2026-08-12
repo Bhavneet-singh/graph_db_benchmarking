@@ -4,15 +4,23 @@
   <line x1="72" y1="248" x2="896" y2="248" stroke="#111827"/>
   <line x1="72" y1="48" x2="72" y2="248" stroke="#111827"/>
   
-      <rect x="124.2" y="243.5" width="170.3" height="4.5" fill="#2563eb"/>
-      <text x="209.3" y="235.5" text-anchor="middle" font-size="13">6.88 ms</text>
-      <text x="209.3" y="286" text-anchor="middle" font-size="13">ArangoDB</text>
+      <rect x="103.3" y="244.6" width="102.2" height="3.4" fill="#2563eb"/>
+      <text x="154.4" y="236.6" text-anchor="middle" font-size="13">7.17 ms</text>
+      <text x="154.4" y="286" text-anchor="middle" font-size="13">ArangoDB</text>
 
-      <rect x="398.9" y="48.0" width="170.3" height="200.0" fill="#2563eb"/>
-      <text x="484.0" y="40.0" text-anchor="middle" font-size="13">302.44 ms</text>
-      <text x="484.0" y="286" text-anchor="middle" font-size="13">CognoDB</text>
+      <rect x="268.1" y="48.0" width="102.2" height="200.0" fill="#2563eb"/>
+      <text x="319.2" y="40.0" text-anchor="middle" font-size="13">416.11 ms</text>
+      <text x="319.2" y="286" text-anchor="middle" font-size="13">CognoDB</text>
 
-      <rect x="673.5" y="238.0" width="170.3" height="10.0" fill="#2563eb"/>
-      <text x="758.7" y="230.0" text-anchor="middle" font-size="13">15.10 ms</text>
-      <text x="758.7" y="286" text-anchor="middle" font-size="13">FalkorDB</text>
+      <rect x="432.9" y="240.2" width="102.2" height="7.8" fill="#2563eb"/>
+      <text x="484.0" y="232.2" text-anchor="middle" font-size="13">16.18 ms</text>
+      <text x="484.0" y="286" text-anchor="middle" font-size="13">FalkorDB</text>
+
+      <rect x="597.7" y="245.5" width="102.2" height="2.5" fill="#2563eb"/>
+      <text x="648.8" y="237.5" text-anchor="middle" font-size="13">5.25 ms</text>
+      <text x="648.8" y="286" text-anchor="middle" font-size="13">Memgraph</text>
+
+      <rect x="762.5" y="202.8" width="102.2" height="45.2" fill="#2563eb"/>
+      <text x="813.6" y="194.8" text-anchor="middle" font-size="13">93.99 ms</text>
+      <text x="813.6" y="286" text-anchor="middle" font-size="13">Neo4j</text>
 </svg>

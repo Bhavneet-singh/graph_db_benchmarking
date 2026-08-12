@@ -7,16 +7,15 @@ Generated from raw CSV files for 5 database(s).
 | Data loading | Nodes/sec | TODO | TODO | TODO | TODO | TODO |
 | Data loading | Relationships/sec | TODO | TODO | TODO | TODO | TODO |
 | Data loading | Total load sec | TODO | TODO | TODO | TODO | TODO |
-| Latency | cold_start p50 / p95 ms | 9.16 / 9.16 | 307.59 / 307.59 | 24.84 / 24.84 | TODO | TODO |
-| Latency | 1-hop p50 / p95 ms | 9.26 / 9.26 | 379.26 / 379.26 | 9.79 / 9.79 | TODO | TODO |
-| Latency | 2-hop p50 / p95 ms | 8.41 / 8.41 | 321.48 / 321.48 | 20.55 / 20.55 | TODO | TODO |
-| Latency | 3-hop p50 / p95 ms | 7.10 / 7.10 | 332.83 / 332.83 | 29.91 / 29.91 | TODO | TODO |
-| Latency | lookup p50 / p95 ms | 6.88 / 6.88 | 302.44 / 302.44 | 15.10 / 15.10 | TODO | TODO |
-| Latency | aggregation p50 / p95 ms | 6.85 / 6.85 | 309.14 / 309.14 | 15.63 / 15.63 | TODO | TODO |
-| Mixed workload | QPS by concurrency | 1: 149.28 / 10: 124.99 / 40: 194.57 | 1: 1.23 / 10: 3.78 / 40: 13.24 | 1: 64.48 / 10: 517.84 / 40: 746.21 | TODO | TODO |
-| Footprint | Observed memory / storage | not observable / not observable | not observable / not observable | not observable / not observable | not observable / not observable | not observable / not observable |
+| Latency | cold_start p50 / p95 ms | 5.24 / 5.24 | 453.39 / 453.39 | 15.39 / 15.39 | 11.69 / 11.69 | 521.84 / 521.84 |
+| Latency | 1-hop p50 / p95 ms | 5.92 / 12.87 | 306.69 / 416.73 | 15.48 / 16.70 | 5.67 / 25.26 | 88.07 / 96.29 |
+| Latency | 2-hop p50 / p95 ms | 5.82 / 7.84 | 319.35 / 421.54 | 15.41 / 15.95 | 4.15 / 6.70 | 87.22 / 89.00 |
+| Latency | 3-hop p50 / p95 ms | 5.81 / 6.31 | 322.59 / 426.91 | 15.41 / 27.60 | 4.28 / 6.75 | 87.70 / 96.62 |
+| Latency | lookup p50 / p95 ms | 6.22 / 7.17 | 323.98 / 416.11 | 15.62 / 16.18 | 3.89 / 5.25 | 87.12 / 93.99 |
+| Latency | aggregation p50 / p95 ms | 5.99 / 7.28 | 306.72 / 420.87 | 15.69 / 17.02 | 4.45 / 6.29 | 87.38 / 94.49 |
+| Mixed workload | QPS by concurrency | 1: 195.83 / 10: 231.85 / 40: 178.92 | TODO | 1: 60.38 / 10: 458.25 / 40: 564.09 | 1: 253.10 / 10: 408.03 / 40: 404.99 | 1: 9.04 / 10: 101.95 / 40: 339.24 |
+| Footprint | Observed memory / storage | TODO | TODO | TODO | TODO | TODO |
 
 ## Failed Or Skipped Runs
 
-- Neo4j (benchmark): No :User nodes found — load data first (LOAD_DATA=true)
-- Memgraph (benchmark): No :User nodes found — load data first (LOAD_DATA=true)
+- CognoDB (benchmark): Connection was closed by server
